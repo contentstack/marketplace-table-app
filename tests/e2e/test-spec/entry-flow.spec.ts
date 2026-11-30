@@ -110,6 +110,11 @@ test.beforeAll(async () => {
 });
 
 test.describe("Table app operations", () => {
+  // These tests share one table: "Basic table operations" opens the entry and sets the iframe,
+  // and each later test builds on the previous table state. Run them serially so a failure
+  // skips the rest instead of crashing them in a fresh worker with no iframe.
+  test.describe.configure({ mode: "serial" });
+
   test("Basic table operations", async () => {
     await MP.openEntry(appDetails.entryUID, stackKey, appDetails.contentTypeUID); // Navigate to entry page
     await MP.createTable(); // Create a new table
@@ -241,6 +246,30 @@ test.describe("Header Row Edit functionality", () => {
     await MP.testHeaderRowEditWithLongText();
     await MP.deleteTable(); // Delete table from entry
     await MP.saveContent(); // Save table content
+  });
+});
+
+test.describe("Column drag-and-drop", () => {
+  // MKT-19622: works in full screen but was cancelled in the regular-size field.
+  test("Drag a header column in the regular-size field", async () => {
+    // The suite sets actionTimeout: 0, so a stuck click or wait would hang forever.
+    // Bound every action in this test so it fails with a clear error instead.
+    test.setTimeout(3 * 60 * 1000);
+    MP.page.setDefaultTimeout(20000);
+    try {
+      await MP.openEntry(appDetails.entryUID, stackKey, appDetails.contentTypeUID);
+      await MP.testColumnDragInRegularField();
+    } finally {
+      // Always try to remove the table so the next group starts from an empty field.
+      try {
+        await MP.page.mouse.up().catch(() => undefined);
+        await MP.deleteTable();
+        await MP.saveContent();
+      } catch (e) {
+        console.warn("[column-drag] cleanup failed:", (e as Error).message);
+      }
+      MP.page.setDefaultTimeout(0); // restore the suite default for later tests
+    }
   });
 });
 

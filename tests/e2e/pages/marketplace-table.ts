@@ -66,6 +66,13 @@ export class MarketplaceTable {
 
   // add content to the table after adding new rows and columns
   async addContent(cellLength: number) {
+    // Cells keep their own value state and sync from props in an effect, and rows are keyed
+    // by index, so right after an insert the reused cells still show their old values for a
+    // moment. Wait until the new empty cells are actually visible before typing into them.
+    const cells = this.tableIframe.locator(".data-input");
+    await expect
+      .poll(() => cells.evaluateAll((nodes) => nodes.filter((n) => !n.innerHTML).length), { timeout: 10000 })
+      .toBeGreaterThanOrEqual(cellLength);
     this.tableLength = await this.tableIframe.locator(".data-input").count();
     const newTableContent = this.tableContent.splice(this.tableIndex, cellLength);
     let rowCount = 0;
@@ -77,15 +84,24 @@ export class MarketplaceTable {
     }
   }
 
-  async addRowAbove(cell: number) {
+  // Runs a cell-dropdown insert action and waits until the new cells are rendered.
+  // Without the wait, addContent() counts cells before React adds the new row/column,
+  // finds no empty cell, types nothing, and the new cells stay empty.
+  async insertViaDropdown(cell: number, action: string) {
+    const cells = this.tableIframe.locator(".data-input");
+    const before = await cells.count();
     await this.cellDropdown(cell);
-    await this.tableIframe.locator('.Dropdown__menu__list__item >> text="Insert Row Above"').click();
+    await this.tableIframe.locator(`.Dropdown__menu__list__item >> text="${action}"`).click();
+    await expect.poll(() => cells.count(), { timeout: 10000 }).toBeGreaterThan(before);
+  }
+
+  async addRowAbove(cell: number) {
+    await this.insertViaDropdown(cell, "Insert Row Above");
     await this.addContent(3);
   }
 
   async addRowBelow(cell: number) {
-    await this.cellDropdown(cell);
-    await this.tableIframe.locator('.Dropdown__menu__list__item >> text="Insert Row Below"').click();
+    await this.insertViaDropdown(cell, "Insert Row Below");
     await this.addContent(3);
   }
 
@@ -106,16 +122,14 @@ export class MarketplaceTable {
   }
 
   async addColumnToLeft(cell: number) {
-    await this.cellDropdown(cell); // cell selection
-    await this.tableIframe.locator('.Dropdown__menu__list__item >> text="Insert Column Left"').click();
+    await this.insertViaDropdown(cell, "Insert Column Left");
     await this.tableIframe.locator(".data-input").nth(cell).click();
     await this.addContent(5);
     await this.tableIframe.waitForTimeout(2000);
   }
 
   async addColumnToRight(cell: number) {
-    await this.cellDropdown(cell); // cell selection
-    await this.tableIframe.locator('.Dropdown__menu__list__item >> text="Insert Column Right"').click(); // select operation
+    await this.insertViaDropdown(cell, "Insert Column Right");
     await this.tableIframe.locator(".data-input").nth(cell).click();
     await this.addContent(5); // no of content to be added
     await this.tableIframe.waitForTimeout(2000);
@@ -422,6 +436,62 @@ export class MarketplaceTable {
 
     const scrollTopAfter = await cellElement.evaluate((el) => el.scrollTop);
     expect(scrollTopAfter).toBe(0);
+  }
+
+  // Header labels in their current on-screen order.
+  async getHeaderOrder(): Promise<string[]> {
+    return (await this.tableIframe.locator(".header-editable").allTextContents()).map((t: string) => t.trim());
+  }
+
+  // Drags a header column by its drag handle like a real user: press, move past the
+  // drag threshold, then move in small steps to the target and release.
+  // @hello-pangea/dnd ignores a single instant jump, so the steps are required.
+  async dragColumn(fromIndex: number, toIndex: number) {
+    const handles = this.tableIframe.locator(".dragIcon");
+    await expect(handles.nth(Math.max(fromIndex, toIndex))).toBeVisible();
+    const from = await handles.nth(fromIndex).boundingBox();
+    const to = await handles.nth(toIndex).boundingBox();
+    if (!from || !to) throw new Error("Column drag handles not found");
+
+    const startX = from.x + from.width / 2;
+    const y = from.y + from.height / 2;
+    // Aim slightly past the target handle so the column lands on that side of it.
+    const endX = to.x + to.width / 2 + (toIndex < fromIndex ? -40 : 40);
+    const direction = endX > startX ? 1 : -1;
+
+    await this.page.mouse.move(startX, y);
+    await this.page.mouse.down();
+    await this.page.mouse.move(startX + 10 * direction, y, { steps: 5 });
+    const steps = 12;
+    for (let i = 1; i <= steps; i++) {
+      await this.page.mouse.move(startX + ((endX - startX) * i) / steps, y, { steps: 4 });
+      await this.page.waitForTimeout(80);
+    }
+    await this.page.mouse.up();
+  }
+
+  // MKT-19622: column drag-and-drop in the regular-size field (not full screen).
+  // In this mode the App SDK auto-resizes the field iframe to its content. If a drag
+  // changes the header height, the iframe resizes, @hello-pangea/dnd cancels the drag
+  // and the column order does not change. Full screen does not auto-resize.
+  async testColumnDragInRegularField() {
+    await this.createTable();
+    await this.addTableContent(); // 3x3: a b c / d e f / g h i
+    await this.clickFirstCell();
+    await this.enableHeaderRow(); // the first row becomes the header row: a b c
+    await expect(this.tableIframe.locator(".header-editable").first()).toBeVisible({ timeout: 15000 });
+    expect(await this.getHeaderOrder()).toEqual(["a", "b", "c"]);
+
+    await this.dragColumn(2, 0); // third column -> first position
+
+    await expect
+      .poll(() => this.getHeaderOrder(), {
+        timeout: 5000,
+        message: "column drag did not reorder the headers (drag cancelled in the regular-size field?)",
+      })
+      .toEqual(["c", "a", "b"]);
+    // Body cells must move with their column.
+    await this.checkTableData(["f", "d", "e", "i", "g", "h"]);
   }
 
   async testMultipleCellsWithVerticalScroll() {
