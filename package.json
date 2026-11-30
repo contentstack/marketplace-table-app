@@ -44,7 +44,7 @@
   },
   "dependencies": {
     "@contentstack/app-sdk": "^2.3.4",
-    "@contentstack/venus-components": "^3.0.2",
+    "@contentstack/venus-components": "3.0.5",
     "@hello-pangea/dnd": "^17.0.0",
     "@types/dompurify": "^3.2.0",
     "clsx": "^2.1.1",
@@ -95,7 +95,10 @@
     "vitest": "^4.0.15"
   },
   "overrides": {
-    "@babel/runtime": "^7.26.10"
+    "@babel/runtime": "^7.26.10",
+    "@contentstack/venus-components": {
+      "axios": "^1.20.0"
+    }
   },
   "lint-staged": {
     "*.{ts,tsx}": [
