@@ -63,6 +63,17 @@ test.beforeAll(async () => {
       password: process.env.BASIC_AUTH_PASSWORD || "",
     },
   });
+  // Optional: LOCAL_APP_BUILD=<path to build/> serves the Table app iframe from a local
+  // build instead of the deployed app, so the suite can test a branch before it ships.
+  if (process.env.LOCAL_APP_BUILD) {
+    const html = fs.readFileSync(path.join(process.env.LOCAL_APP_BUILD, "index.html"));
+    let hits = 0;
+    await context.route(/^https:\/\/table-app\.contentstackmarket\.com\//, (route) => {
+      hits += 1;
+      console.log(`[local-build] served ${route.request().url()} (#${hits})`);
+      return route.fulfill({ status: 200, contentType: "text/html", body: html });
+    });
+  }
   const page = await context.newPage();
   MP = new MarketplaceTable(page);
   marketplace = new MarketplacePage(page, APP_CONFIGS.TABLE);
