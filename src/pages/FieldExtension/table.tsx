@@ -61,8 +61,12 @@ const RowContainer = styled.div<{ isDragging: boolean }>`
   }
 `;
 
+// The drag highlight is an outline, not a border: a border makes the in-flow Clone 4px taller,
+// which grows the document, makes the App SDK auto-resize the iframe, and the iframe's
+// window "resize" event cancels the drag in @hello-pangea/dnd (MKT-19622).
 const HeaderContainer = styled.div<{ isDragging: boolean; height?: number }>`
-  border: ${({ isDragging }) => isDragging && "2px solid #6C5CE7"};
+  outline: ${({ isDragging }) => isDragging && "2px solid #6C5CE7"};
+  outline-offset: -2px;
   height: ${({ isDragging, height }) => isDragging && height + "px !important"};
   opacity: ${({ isDragging }) => isDragging && "0.5"};
   svg {
