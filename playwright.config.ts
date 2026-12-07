@@ -3,6 +3,7 @@ import { devices } from "@playwright/test";
 import dotenv from "dotenv";
 
 dotenv.config();
+// Every E2E value, hosts included, comes from .env (see .env.sample).
 
 const config: PlaywrightTestConfig = {
   /* Maximum time one test can run for. */
