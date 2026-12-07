@@ -7,13 +7,9 @@ const file = "data.json";
 
 const savedObj = {};
 
-const writeFile = async (obj: any) => {
-  jsonfile
-    .writeFile(file, obj)
-    .then((res) => {
-      return res;
-    })
-    .catch((error) => console.error(error));
+// Write synchronously so data.json exists before globalSetup returns and the specs read it.
+const writeFile = (obj: any) => {
+  jsonfile.writeFileSync(file, obj);
 };
 
 // get authtoken
@@ -31,14 +27,23 @@ export const getAuthToken = async (): Promise<string> => {
       },
     },
   };
+  let authToken: string | undefined;
   try {
     const result = await axios(options);
-    savedObj["authToken"] = result.data.user.authtoken;
-    await writeFile(savedObj);
-    return result.data.user.authtoken;
-  } catch (error) {
-    return error;
+    authToken = result?.data?.user?.authtoken;
+  } catch (error: any) {
+    // Fail loudly: without a token no spec can run. Report only the status and the API's
+    // message, never the axios error itself, which carries the request body (the password).
+    const status = error?.response?.status ?? "no response";
+    const apiError = error?.response?.data?.error_message ?? error?.message;
+    throw new Error(`Login to ${process.env.BASE_API_URL} failed (${status}): ${apiError}`);
   }
+  if (!authToken) {
+    throw new Error(`Login to ${process.env.BASE_API_URL} returned no authtoken`);
+  }
+  savedObj["authToken"] = authToken;
+  writeFile(savedObj);
+  return authToken;
 };
 
 // create content-type
