@@ -15,12 +15,16 @@ export class MarketplaceTable {
 
   // opens newly created entry
   async openEntry(entryUID: string, apiKey: string | undefined, contentTypeUID: string) {
-    await this.page.goto(`/#!/stack/${apiKey}/content-type/${contentTypeUID}/en-us/entry/${entryUID}/edit`);
-    await this.page.waitForLoadState();
+    // "load" and "networkidle" can stall on some environments (a request that stays open), so
+    // page waits in this file stop at domcontentloaded and then wait for the element they need.
+    await this.page.goto(`/#!/stack/${apiKey}/content-type/${contentTypeUID}/en-us/entry/${entryUID}/edit`, {
+      waitUntil: "domcontentloaded",
+    });
+    await this.page.waitForLoadState("domcontentloaded");
   }
 
   async initializeIframe() {
-    await this.page.waitForLoadState("networkidle");
+    await this.page.waitForLoadState("domcontentloaded");
     const iframeSelectors = [
       ".app-extension-component",
       '[data-testid="app-extension-frame"]',
@@ -44,7 +48,7 @@ export class MarketplaceTable {
   }
 
   async createTable() {
-    await this.page.waitForLoadState();
+    await this.page.waitForLoadState("domcontentloaded");
     await this.page.waitForSelector(".app-extension-component");
     const elementHandle = await this.page.$(".app-extension-component");
     this.tableIframe = await elementHandle?.contentFrame();
@@ -195,7 +199,7 @@ export class MarketplaceTable {
   async saveContent() {
     await this.page.locator('[name="Save"]').click();
     await this.page.waitForTimeout(2000);
-    await this.page.waitForLoadState();
+    await this.page.waitForLoadState("domcontentloaded");
   }
 
   async checkTableContent() {
@@ -312,8 +316,8 @@ export class MarketplaceTable {
 
     // Save and reload to verify persistence
     await this.saveContent();
-    await this.page.reload();
-    await this.page.waitForLoadState();
+    await this.page.reload({ waitUntil: "domcontentloaded" });
+    await this.page.waitForLoadState("domcontentloaded");
     await this.initializeIframe();
     await this.tableIframe.waitForSelector(".header-editable");
 
@@ -508,8 +512,8 @@ export class MarketplaceTable {
 
     // Save and verify scroll still works after save
     await this.saveContent();
-    await this.page.reload();
-    await this.page.waitForLoadState();
+    await this.page.reload({ waitUntil: "domcontentloaded" });
+    await this.page.waitForLoadState("domcontentloaded");
     await this.initializeIframe();
 
     // Verify scroll functionality persists
