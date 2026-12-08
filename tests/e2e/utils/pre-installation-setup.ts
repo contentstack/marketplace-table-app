@@ -1,7 +1,5 @@
-import axios from "axios";
+import axios, { AxiosRequestConfig } from "axios";
 import * as jsonfile from "jsonfile";
-
-type ExtensionUid = string;
 
 const file = "data.json";
 
@@ -46,25 +44,92 @@ export const getAuthToken = async (): Promise<string> => {
   return authToken;
 };
 
-// create content-type
-export const createContentType = async (
-  authToken: string,
-  extension_uid: ExtensionUid,
-  stackApiKey: string | undefined,
-) => {
-  const generateUid = `Test Content Type_${Math.floor(Math.random() * 10000)}`;
-  let options = {
-    url: `https://${process.env.BASE_API_URL}/v3/content_types`,
+// Every call below goes through here. A failed call throws a short error with the status and
+// the API's own message, never the axios error itself, which carries the authtoken header.
+const request = async (what: string, options: AxiosRequestConfig): Promise<any> => {
+  try {
+    return (await axios(options)).data;
+  } catch (error: any) {
+    const status = error?.response?.status ?? "no response";
+    const data = error?.response?.data;
+    const apiError = data?.error_message ?? data?.message ?? error?.message;
+    const details = data?.errors ? ` ${JSON.stringify(data.errors)}` : "";
+    // The status rides along so a caller can tell a rate limit (429) from a real failure.
+    throw Object.assign(new Error(`${what} failed (${status}): ${apiError}${details}`), { status });
+  }
+};
+
+const cma = (pathname: string) => `https://${process.env.BASE_API_URL}/v3${pathname}`;
+const devHub = (pathname: string) => `https://${process.env.DEVELOPER_HUB_API}${pathname}`;
+
+const orgHeaders = (authToken: string) => ({
+  "Content-Type": "application/json",
+  organization_uid: process.env.CONTENTSTACK_ORGANIZATION_UID,
+  authtoken: authToken,
+});
+
+const stackHeaders = (authToken: string, stackApiKey: string) => ({
+  "Content-Type": "application/json",
+  api_key: stackApiKey,
+  authtoken: authToken,
+});
+
+export interface Stack {
+  api_key: string;
+  name: string;
+  org_uid?: string;
+}
+
+// end the API session opened by getAuthToken
+export const logout = async (authToken: string): Promise<void> => {
+  await request("Logout", { url: cma("/user-session"), method: "DELETE", headers: { authtoken: authToken } });
+};
+
+// create a stack in the organization
+export const createStack = async (authToken: string, name: string): Promise<Stack> => {
+  const result = await request(`Create stack "${name}"`, {
+    url: cma("/stacks"),
     method: "POST",
-    headers: {
-      api_key: stackApiKey,
-      authtoken: authToken,
-      "Content-type": "application/json",
+    headers: orgHeaders(authToken),
+    data: {
+      stack: {
+        name,
+        description: "Created by the Table app E2E run; deleted by its teardown.",
+        master_locale: "en-us",
+      },
     },
+  });
+  return result.stack;
+};
+
+export const getStack = async (authToken: string, stackApiKey: string): Promise<Stack> => {
+  const result = await request("Read stack", {
+    url: cma("/stacks"),
+    method: "GET",
+    headers: stackHeaders(authToken, stackApiKey),
+  });
+  return result.stack;
+};
+
+// deletes the stack, and with it the content type, the entry and everything else in it
+export const deleteStack = async (authToken: string, stackApiKey: string): Promise<void> => {
+  await request("Delete stack", {
+    url: cma("/stacks"),
+    method: "DELETE",
+    headers: stackHeaders(authToken, stackApiKey),
+  });
+};
+
+// create content-type with a Table field
+export const createContentType = async (authToken: string, extensionUid: string, stackApiKey: string) => {
+  const result = await request("Create content type", {
+    url: cma("/content_types"),
+    method: "POST",
+    headers: stackHeaders(authToken, stackApiKey),
     data: {
       content_type: {
-        title: generateUid,
-        uid: generateUid.replace(/\s/g, "_").toLowerCase(),
+        title: "Table App E2E",
+        uid: "table_app_e2e",
         schema: [
           {
             display_name: "Title",
@@ -91,7 +156,7 @@ export const createContentType = async (
             display_name: "Table App",
             uid: "table_app",
             data_type: "json",
-            extension_uid: extension_uid,
+            extension_uid: extensionUid,
             config: {},
             mandatory: true,
             field_metadata: {
@@ -103,193 +168,117 @@ export const createContentType = async (
         ],
       },
     },
-  };
-  try {
-    return (await axios(options)).data;
-  } catch (error) {
-    return error;
-  }
+  });
+  return result.content_type;
 };
 
 // create entry
-export const createEntry = async (authToken: string, contentTypeId: string, stackApiKey: string | undefined) => {
-  let generateTitle = `Test Entry ${Math.floor(Math.random() * 1000)}`;
-  let options = {
-    url: `https://${process.env.BASE_API_URL}/v3/content_types/${contentTypeId}/entries`,
+export const createEntry = async (
+  authToken: string,
+  contentTypeId: string,
+  stackApiKey: string,
+  title = "Test Entry",
+) => {
+  const result = await request("Create entry", {
+    url: cma(`/content_types/${contentTypeId}/entries`),
     params: { locale: "en-us" },
     method: "POST",
-    headers: {
-      api_key: stackApiKey,
-      authtoken: authToken,
-      "Content-type": "application/json",
-    },
+    headers: stackHeaders(authToken, stackApiKey),
     data: {
       entry: {
-        title: generateTitle,
-        url: "test-entry",
+        title,
+        url: title.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
       },
     },
-  };
-  try {
-    return (await axios(options)).data.entry;
-  } catch (error) {
-    return error;
-  }
+  });
+  return result.entry;
 };
 
-// get list of apps/extension IDs
+// The custom field that the installed app added to the stack. The stack is new, so the app's
+// field is the only Marketplace field in it; it is still matched by name when that is possible.
 export const getExtensionFieldUid = async (
   authToken: string,
-  stackApiKey: string | undefined,
-  opts?: { nameContains?: string },
-): Promise<string> => {
-  const options = {
-    url: `https://${process.env.BASE_API_URL}/v3/extensions`,
-    method: "GET" as const,
+  stackApiKey: string,
+  locationName?: string,
+): Promise<string | undefined> => {
+  const result = await request("List field extensions", {
+    url: cma("/extensions"),
+    method: "GET",
     params: {
-      query: {
-        type: "field",
-      },
+      query: JSON.stringify({ type: "field" }),
       include_marketplace_extensions: true,
     },
-    headers: {
-      api_key: stackApiKey,
-      authtoken: authToken,
-    },
-  };
-  try {
-    const result = await axios(options);
-    const list = (result.data?.extensions ?? []) as Array<any>;
-    if (!Array.isArray(list) || list.length === 0) {
-      throw new Error("No field extensions found in stack");
-    }
-    const nameNeedle = (opts?.nameContains || process.env.TABLE_APP_NAME || "Table").toLowerCase();
-    // Try to find extension that matches the Table app
-    const match =
-      list.find((e) => (e?.title || "").toLowerCase().includes(nameNeedle)) ||
-      list.find((e) => (e?.name || "").toLowerCase().includes(nameNeedle)) ||
-      list[0];
-    const uid = match?.uid || match;
-    if (!uid || typeof uid !== "string") {
-      throw new Error("Unable to resolve extension uid");
-    }
-    return uid;
-  } catch (error: any) {
-    throw new Error(`Failed to get extension uid: ${error?.message || JSON.stringify(error)}`);
+    headers: stackHeaders(authToken, stackApiKey),
+  });
+  const list = (result?.extensions ?? []) as Array<{ uid?: string; title?: string }>;
+  const match = list.find((e) => e?.title === locationName) ?? (list.length === 1 ? list[0] : undefined);
+  if (!match && list.length > 1) {
+    const titles = list.map((e) => e?.title).join(", ");
+    throw new Error(`No field extension named "${locationName ?? "(any)"}" in the stack; found: ${titles}`);
   }
+  return match?.uid;
 };
 
 export const getInstalledApp = async (authToken: string, appId: string) => {
-  let options = {
-    url: `https://${process.env.DEVELOPER_HUB_API}/apps/${appId}/installations`,
+  return request("List app installations", {
+    url: devHub(`/apps/${appId}/installations`),
     method: "GET",
-    headers: {
-      "Content-Type": "application/json",
-      organization_uid: process.env.CONTENTSTACK_ORGANIZATION_UID,
-      authtoken: authToken,
-    },
-  };
-  try {
-    return (await axios(options)).data;
-  } catch (error) {
-    return error;
-  }
+    headers: orgHeaders(authToken),
+  });
 };
 
 // uninstall app from the stack
 export const uninstallApp = async (authToken: string, installId: string) => {
-  let options = {
-    url: `https://${process.env.DEVELOPER_HUB_API}/installations/${installId}`,
+  return request("Uninstall app", {
+    url: devHub(`/installations/${installId}`),
     method: "DELETE",
-    headers: {
-      "Content-Type": "application/json",
-      organization_uid: process.env.CONTENTSTACK_ORGANIZATION_UID,
-      authtoken: authToken,
-    },
-  };
-  try {
-    return (await axios(options)).data;
-  } catch (error) {
-    return error;
-  }
+    headers: orgHeaders(authToken),
+  });
 };
 
 // deletes the created test app during tear down
-export const deleteApp = async (token, appId) => {
-  let options = {
-    url: `https://${process.env.DEVELOPER_HUB_API}/apps/${appId}`,
+export const deleteApp = async (authToken: string, appId: string) => {
+  await request("Delete app", {
+    url: devHub(`/apps/${appId}`),
     method: "DELETE",
-    headers: {
-      "Content-Type": "application/json",
-      organization_uid: process.env.CONTENTSTACK_ORGANIZATION_UID,
-      authtoken: token,
-    },
-  };
-  try {
-    await axios(options);
-  } catch (error) {
-    return error;
-  }
-};
-
-// deletes the created content type during tear down
-export const deleteContentType = async (token, contentTypeId) => {
-  let options = {
-    url: `https://${process.env.BASE_API_URL}/v3/content_types/${contentTypeId}`,
-    method: "DELETE",
-    headers: {
-      api_key: process.env.STACK_API_KEY,
-      authtoken: token,
-      "Content-type": "application/json",
-    },
-  };
-  try {
-    await axios(options);
-  } catch (error) {
-    return error;
-  }
+    headers: orgHeaders(authToken),
+  });
 };
 
 // create app in developer hub
-export const createApp = async (authToken: string) => {
-  let options = {
-    url: `https://${process.env.DEVELOPER_HUB_API}/apps`,
+export const createApp = async (authToken: string, name: string): Promise<string> => {
+  const result = await request(`Create app "${name}"`, {
+    url: devHub("/apps"),
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      organization_uid: process.env.CONTENTSTACK_ORGANIZATION_UID,
-      authtoken: authToken,
-    },
+    headers: orgHeaders(authToken),
     data: {
-      name: `Table App ${Math.floor(Math.random() * 1000)}`,
+      name,
       target_type: "stack",
     },
-  };
-  try {
-    return (await axios(options)).data.data.uid;
-  } catch (error) {
-    return error;
-  }
+  });
+  return result.data.uid;
 };
 
-// updating app in developer hub & set baseUrl
-export const updateApp = async (authToken: string, appId: string) => {
-  let options = {
-    url: `https://${process.env.DEVELOPER_HUB_API}/apps/${appId}`,
+// updating app in developer hub: add the custom field location & set baseUrl
+export const updateApp = async (authToken: string, appId: string, locationName: string) => {
+  return request("Set the app's UI location", {
+    url: devHub(`/apps/${appId}`),
     method: "PUT",
-    headers: {
-      "Content-Type": "application/json",
-      organization_uid: process.env.CONTENTSTACK_ORGANIZATION_UID,
-      authtoken: authToken,
-    },
+    headers: orgHeaders(authToken),
     data: {
+      // Developer Hub takes ui_location.base_url from hosting.deployment_url, which defaults to
+      // http://localhost:3000 for a new app; set both or the field iframe loads localhost.
+      hosting: {
+        provider: "external",
+        deployment_url: `${process.env.APP_BASE_URL}`,
+      },
       ui_location: {
         locations: [
           {
             type: "cs.cm.stack.custom_field",
             meta: [
               {
-                name: `Table App ${Math.floor(Math.random() * 1000)}`,
+                name: locationName,
                 path: "/field-extension",
                 signed: false,
                 enabled: true,
@@ -302,33 +291,19 @@ export const updateApp = async (authToken: string, appId: string) => {
         base_url: `${process.env.APP_BASE_URL}`,
       },
     },
-  };
-  try {
-    return (await axios(options)).data;
-  } catch (error) {
-    return error;
-  }
+  });
 };
 
 // install app in stack & return installation id
-export const installApp = async (authToken: string, appId: string, stackApiKey: string | undefined) => {
-  let options = {
-    url: `https://${process.env.DEVELOPER_HUB_API}/apps/${appId}/install`,
+export const installApp = async (authToken: string, appId: string, stackApiKey: string): Promise<string> => {
+  const result = await request("Install app", {
+    url: devHub(`/apps/${appId}/install`),
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      organization_uid: process.env.CONTENTSTACK_ORGANIZATION_UID,
-      authtoken: authToken,
-    },
+    headers: orgHeaders(authToken),
     data: {
       target_type: "stack",
       target_uid: stackApiKey,
     },
-  };
-  try {
-    const result = await axios(options);
-    return result.data.data.installation_uid;
-  } catch (error) {
-    return error;
-  }
+  });
+  return result.data.installation_uid;
 };

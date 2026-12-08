@@ -1,60 +1,29 @@
 /* eslint-disable prettier/prettier */
 import { chromium, test } from "@playwright/test";
 import { MarketplaceTable } from "../pages/marketplace-table";
-import { MarketplacePage, APP_CONFIGS } from "../pages/MarketplacePage";
-import {
-  createEntry,
-  createContentType,
-  getExtensionFieldUid,
-  createApp,
-  updateApp,
-  installApp,
-  deleteApp,
-  getInstalledApp,
-  deleteContentType,
-  uninstallApp,
-} from "../utils/pre-installation-setup";
-import * as jsonFile from "jsonfile";
-import * as fs from "fs";
-import * as path from "path";
-import { TestHelpers } from "../utils/testHelpers";
+import { readState } from "../utils/state";
 
-let authToken: string;
 let MP;
-let marketplace: MarketplacePage;
-const stackKey = process.env.STACK_API_KEY;
+let stackKey: string | undefined;
 
 let appDetails = {
-  apiKey: "",
-  appUID: "",
   entryUID: "",
+  freshEntryUID: "",
   contentTypeUID: "",
-  installationId: "",
 };
 
-const writeState = (partial: Record<string, any>) => {
-  try {
-    const stateDir = path.resolve(process.cwd(), "tests/e2e");
-    const statePath = path.join(stateDir, ".state.json");
-    let current: Record<string, any> = {};
-    if (fs.existsSync(statePath)) {
-      current = JSON.parse(fs.readFileSync(statePath, "utf-8"));
-    }
-    const next = { ...current, ...partial };
-    fs.writeFileSync(statePath, JSON.stringify(next, null, 2), "utf-8");
-  } catch (e) {
-    console.warn("Failed to write tests/e2e/.state.json:", e);
-  }
-};
-
-//setting up the test data for entry page actions
+// Global setup (global-setup.ts) has already created the stack, installed the app and created
+// the content type and the entry; this only opens the page the tests share.
 test.beforeAll(async () => {
-  // Validate env for clearer failures
-  TestHelpers.validateEnvironment();
+  const state = readState();
+  if (!state.stackApiKey || !state.contentTypeUID || !state.entryUID) {
+    throw new Error("Global setup did not finish: no stack, content type or entry in tests/e2e/.state.json");
+  }
+  stackKey = state.stackApiKey;
+  appDetails.contentTypeUID = state.contentTypeUID;
+  appDetails.entryUID = state.entryUID;
+  appDetails.freshEntryUID = state.freshEntryUID || state.entryUID;
 
-  const file = "data.json"; // global filename
-  const token = await jsonFile.readFileSync(file); // read authToken from global file
-  authToken = token.authToken;
   const browser = await chromium.launch();
   const context = await browser.newContext({
     storageState: "storageState.json",
@@ -65,48 +34,6 @@ test.beforeAll(async () => {
   });
   const page = await context.newPage();
   MP = new MarketplaceTable(page);
-  marketplace = new MarketplacePage(page, APP_CONFIGS.TABLE);
-  try {
-    if (authToken) {
-      // If installing via marketplace UI (preferred for marketplace-listed apps)
-      if (process.env.INSTALL_VIA_MARKETPLACE === "true") {
-        const stackName = process.env.STACK_NAME;
-        if (!stackName) {
-          throw new Error("STACK_NAME is required when INSTALL_VIA_MARKETPLACE=true");
-        }
-        // Follow calendar pattern: validate, go to dashboard, verify, then switch org
-        await marketplace.navigateToDashboard(stackKey);
-        await marketplace.verifyDashboardLoaded();
-        await marketplace.switchToOrganization();
-        await marketplace.fullInstallFlow(stackName, false);
-      } else {
-        // Legacy API-based flow (kept for backward compatibility)
-        const appId: string = await createApp(authToken); //Create table app on developerHub
-        appDetails.appUID = appId;
-        writeState({ appUID: appDetails.appUID });
-        await updateApp(authToken, appId); // update ui location from table app
-        const installationUid: string = await installApp(authToken, appId, stackKey); // install app on known stack
-        appDetails.installationId = installationUid;
-        writeState({ installationId: appDetails.installationId });
-      }
-      const extUID = await getExtensionFieldUid(authToken, stackKey, {
-        nameContains: process.env.TABLE_APP_NAME || "Table",
-      }); // finds correct extension uid
-      const contentTypeResp = await createContentType(authToken, extUID, stackKey); // create content type
-      if (contentTypeResp.notice === "Content Type created successfully.") {
-        const entry = await createEntry(authToken, contentTypeResp.content_type.uid, stackKey); // create entry
-        appDetails.contentTypeUID = contentTypeResp.content_type.uid;
-        appDetails.entryUID = entry.uid;
-        writeState({
-          contentTypeUID: appDetails.contentTypeUID,
-          entryUID: appDetails.entryUID,
-        });
-      }
-    }
-  } catch (error) {
-    console.log(error);
-    return error;
-  }
 });
 
 test.describe("Table app operations", () => {
@@ -257,7 +184,8 @@ test.describe("Column drag-and-drop", () => {
     test.setTimeout(3 * 60 * 1000);
     MP.page.setDefaultTimeout(20000);
     try {
-      await MP.openEntry(appDetails.entryUID, stackKey, appDetails.contentTypeUID);
+      // Its own entry: the header-row tests above leave the shared entry's header row switched on.
+      await MP.openEntry(appDetails.freshEntryUID, stackKey, appDetails.contentTypeUID);
       await MP.testColumnDragInRegularField();
     } finally {
       // Always try to remove the table so the next group starts from an empty field.
@@ -287,44 +215,4 @@ test.describe("Cell Vertical Scroll functionality", () => {
     await MP.deleteTable(); // Delete table from entry
     await MP.saveContent(); // Save table content
   });
-});
-
-test.afterAll(async () => {
-  // If centralized global teardown is enabled, skip remote cleanup here to avoid double-delete
-  if (process.env.USE_GLOBAL_TEARDOWN === "true") {
-    return;
-  }
-  // Prefer marketplace UI uninstall when used
-  if (process.env.INSTALL_VIA_MARKETPLACE === "true") {
-    try {
-      const stackName = process.env.STACK_NAME!;
-      await marketplace.uninstallApp(stackName);
-    } catch (e) {
-      console.warn("Marketplace uninstall failed (continuing):", e);
-    }
-  } else {
-    // Legacy API cleanup
-    try {
-      const installations = await getInstalledApp(authToken, appDetails.appUID);
-      if (installations?.data?.length) {
-        const installationUid = installations?.data?.[0]?.uid;
-        if (installationUid) {
-          await uninstallApp(authToken, installationUid);
-        }
-      }
-    } catch (e) {
-      console.warn("uninstallApp in afterAll failed (continuing):", e);
-    }
-    try {
-      await deleteApp(authToken, appDetails.appUID);
-    } catch (e) {
-      console.warn("deleteApp in afterAll failed (continuing):", e);
-    }
-  }
-  // Always delete CT created for tests
-  try {
-    await deleteContentType(authToken, appDetails.contentTypeUID);
-  } catch (e) {
-    console.warn("deleteContentType in afterAll failed (continuing):", e);
-  }
 });

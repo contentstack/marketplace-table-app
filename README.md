@@ -141,6 +141,27 @@ npm run test:safari         # Run E2E tests in Safari
 npm run show-report         # Show test report
 ```
 
+The E2E run reads every value from `.env` (see `.env.sample`); nothing environment-specific is kept in the code:
+
+| Variable | What it is |
+| --- | --- |
+| `CONTENTSTACK_ORGANIZATION_UID` | The organization the run works in |
+| `CONTENTSTACK_LOGIN` | An email/password user who can create stacks and install apps in that organization |
+| `CONTENTSTACK_PASSWORD` | That user's password |
+| `APP_HOST_URL` | The Contentstack web app, with `https://` |
+| `BASE_API_URL` | The Content Management API host, without `https://` |
+| `DEVELOPER_HUB_API` | The Developer Hub API host, without `https://` |
+| `TABLE_APP_UID` or `APP_BASE_URL` | The listed Marketplace Table app to install, or a Table app build to create a Developer Hub app for |
+| `BASIC_AUTH_USERNAME`, `BASIC_AUTH_PASSWORD` | Only for an environment behind HTTP basic auth |
+
+Everything else is created by the run and deleted when it ends:
+
+1. **Global setup** (`global-setup.ts`) logs in, creates a stack named `table-e2e-<date>-<time>-<number>`, installs the Table app on it, and creates a content type with a Table field and two entries. With `TABLE_APP_UID` set it installs that listed Marketplace app; otherwise it creates a Developer Hub app that points at `APP_BASE_URL`.
+2. **The specs** open those entries and work in their Table field.
+3. **Global teardown** (`tests/e2e/global-teardown.ts`) uninstalls the app, deletes the app if the run created it (never a listed Marketplace app) and deletes the stack. It runs whether the specs pass or fail, and the run fails if something could not be deleted.
+
+If a run is killed before teardown, the next run on the same checkout deletes what it left behind before it starts.
+
 ### Code Quality
 
 ```bash
