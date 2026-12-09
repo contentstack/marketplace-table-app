@@ -45,21 +45,20 @@ const createStackWhenAllowed = async (authToken: string, name: string): Promise<
 };
 
 // The app's field shows up in the stack a moment after the install call returns.
-// With no locationName (a listed app), the stack's only field extension is used.
 const waitForFieldExtension = async (
   authToken: string,
   stackApiKey: string,
-  locationName?: string,
+  installationId: string,
 ): Promise<string> => {
   for (let attempt = 1; attempt <= 10; attempt += 1) {
-    const uid = await getExtensionFieldUid(authToken, stackApiKey, locationName);
+    const uid = await getExtensionFieldUid(authToken, stackApiKey, installationId);
     if (uid) {
       return uid;
     }
     await sleep(3000);
   }
   throw new Error(
-    `The installed app's custom field "${locationName ?? "Table"}" did not appear in the stack within 30 seconds`,
+    `The custom field of app installation ${installationId} did not appear in the stack within 30 seconds`,
   );
 };
 
@@ -80,9 +79,9 @@ export const provisionRun = async (authToken: string): Promise<RunState> => {
   // With TABLE_APP_UID set, install that listed Marketplace app as it is; otherwise create a
   // Developer Hub app that points at APP_BASE_URL.
   const listedAppUID = process.env.TABLE_APP_UID;
-  let locationName: string | undefined;
+  let installationId: string;
   if (listedAppUID) {
-    const installationId = await installApp(authToken, listedAppUID, stack.api_key);
+    installationId = await installApp(authToken, listedAppUID, stack.api_key);
     writeState({ listedAppUID, installationId });
     console.log(`✅ Installed the Marketplace Table app (${listedAppUID}) on the stack`);
   } else {
@@ -91,13 +90,12 @@ export const provisionRun = async (authToken: string): Promise<RunState> => {
     await updateApp(authToken, appUID, appName);
     console.log(`✅ Created app: ${appName} -> ${process.env.APP_BASE_URL}`);
 
-    const installationId = await installApp(authToken, appUID, stack.api_key);
+    installationId = await installApp(authToken, appUID, stack.api_key);
     writeState({ installationId });
     console.log(`✅ Installed the app on the stack`);
-    locationName = appName;
   }
 
-  const extensionUid = await waitForFieldExtension(authToken, stack.api_key, locationName);
+  const extensionUid = await waitForFieldExtension(authToken, stack.api_key, installationId);
   const contentType = await createContentType(authToken, extensionUid, stack.api_key);
   writeState({ contentTypeUID: contentType.uid });
   const entry = await createEntry(authToken, contentType.uid, stack.api_key);
