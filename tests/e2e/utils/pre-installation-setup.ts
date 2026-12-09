@@ -194,12 +194,13 @@ export const createEntry = async (
   return result.entry;
 };
 
-// The custom field that the installed app added to the stack. The stack is new, so the app's
-// field is the only Marketplace field in it; it is still matched by name when that is possible.
+// The custom field that the run's app installation added to the stack. A new stack can already
+// hold fields of other apps, installed on every new stack of the organization (on staging a
+// "Mark As Live" field), so the field is matched by the installation that created it.
 export const getExtensionFieldUid = async (
   authToken: string,
   stackApiKey: string,
-  locationName?: string,
+  installationUid: string,
 ): Promise<string | undefined> => {
   const result = await request("List field extensions", {
     url: cma("/extensions"),
@@ -210,13 +211,8 @@ export const getExtensionFieldUid = async (
     },
     headers: stackHeaders(authToken, stackApiKey),
   });
-  const list = (result?.extensions ?? []) as Array<{ uid?: string; title?: string }>;
-  const match = list.find((e) => e?.title === locationName) ?? (list.length === 1 ? list[0] : undefined);
-  if (!match && list.length > 1) {
-    const titles = list.map((e) => e?.title).join(", ");
-    throw new Error(`No field extension named "${locationName ?? "(any)"}" in the stack; found: ${titles}`);
-  }
-  return match?.uid;
+  const list = (result?.extensions ?? []) as Array<{ uid?: string; app_installation_uid?: string }>;
+  return list.find((e) => e?.app_installation_uid === installationUid)?.uid;
 };
 
 export const getInstalledApp = async (authToken: string, appId: string) => {
