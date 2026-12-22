@@ -24,15 +24,14 @@ export class AppLogin {
   async getLoginPage() {
     const appUrl = process.env.APP_HOST_URL;
     const envUrl = process.env.ENV_URL;
-    if (appUrl) {
-      await this.page.goto(`${appUrl}`);
-      return;
+    const url = appUrl ? `${appUrl}` : envUrl ? `${envUrl}#!/login` : undefined;
+    if (!url) {
+      throw new Error("APP_HOST_URL or ENV_URL must be set for login navigation");
     }
-    if (envUrl) {
-      await this.page.goto(`${envUrl}#!/login`);
-      return;
-    }
-    throw new Error("APP_HOST_URL or ENV_URL must be set for login navigation");
+    // Wait for the login form, not the page's load event: some environments keep a
+    // slow resource open long enough that "load" never fires within the navigation timeout.
+    await this.page.goto(url, { waitUntil: "domcontentloaded" });
+    await this.emailInput.first().waitFor({ state: "visible", timeout: 60000 });
   }
 
   // contentstack login
