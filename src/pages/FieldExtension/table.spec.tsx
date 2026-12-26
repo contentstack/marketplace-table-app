@@ -193,10 +193,12 @@ describe("CSV", () => {
     ]);
   });
 
-  it("an empty CSV file clears nothing it cannot read: replace with no rows leaves an empty table", async () => {
+  // BUG: MKT-23132 - replacing with an empty CSV wipes the table. Fails until fixed.
+  it.fails("an empty CSV file does not wipe the table", async () => {
     const { container, setData } = await mount(savedTable([["a"]]));
     await importFile(container, "Replace Data", "");
-    await waitFor(() => expect(lastSaved(setData).data).toEqual([]));
+    const wiped = await waitFor(() => expect(lastSaved(setData).data).toEqual([])).then(() => true, () => false);
+    expect(wiped).toBe(false);
   });
 
   it("cancel in the import dialog does not open the file picker", async () => {
