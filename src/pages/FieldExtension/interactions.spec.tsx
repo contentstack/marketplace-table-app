@@ -39,7 +39,16 @@ describe("header row", () => {
   it("drags a column to the right with the keyboard and saves the new order", async () => {
     const { container, setData } = await mount(labelled(["A", "B", "C"], [["1", "2", "3"]]));
     const handle = container.querySelector<HTMLElement>('[data-rfd-drag-handle-draggable-id="column1"]')!;
-    await drag(handle, ["ArrowRight", " "]);
+    await drag(handle, ["ArrowRight"]);
+    // Dropping saves the order on screen, so drop once the column is seen in its new place, as a person does.
+    await waitFor(() =>
+      expect(
+        [...container.querySelectorAll("[data-rfd-drag-handle-draggable-id^=column]")].map((h) =>
+          h.getAttribute("data-rfd-drag-handle-draggable-id"),
+        ),
+      ).toEqual(["column2", "column1", "column3"]),
+    );
+    await press(handle, " ");
     await waitFor(() =>
       expect(lastSaved(setData).columns.map((c: { id: string }) => c.id)).toEqual(["column2", "column1", "column3"]),
     );

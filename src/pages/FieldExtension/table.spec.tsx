@@ -197,7 +197,10 @@ describe("CSV", () => {
   it.fails("an empty CSV file does not wipe the table", async () => {
     const { container, setData } = await mount(savedTable([["a"]]));
     await importFile(container, "Replace Data", "");
-    const wiped = await waitFor(() => expect(lastSaved(setData).data).toEqual([])).then(() => true, () => false);
+    const wiped = await waitFor(() => expect(lastSaved(setData).data).toEqual([])).then(
+      () => true,
+      () => false,
+    );
     expect(wiped).toBe(false);
   });
 
