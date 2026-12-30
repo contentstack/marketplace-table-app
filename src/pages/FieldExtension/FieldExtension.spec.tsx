@@ -203,6 +203,18 @@ describe("editing", () => {
     expect(pulse).toHaveBeenCalledWith("Clicked", { property: "Delete Table" });
   });
 
+  it("Add Table after a delete starts again with an empty 3 x 3 table", async () => {
+    const { container, setData } = await mountNew();
+    typeInto(cellAt(container, 0, 0), "old");
+    fireEvent.click(tableMenu(container));
+    fireEvent.click(screen.getByText("Delete Table"));
+    fireEvent.click(screen.getByText("Add Table"));
+    expect(cells(container)).toHaveLength(9);
+    const saved = lastSaved(setData);
+    expect(saved.columns).toHaveLength(3);
+    expect(saved.data).toEqual(Array(3).fill({ column1: "", column2: "", column3: "" }));
+  });
+
   it("header row toggle turns the first row into column labels and back", async () => {
     const { container, setData } = await mountNew();
     typeInto(cellAt(container, 0, 0), "Name");
@@ -270,7 +282,7 @@ describe("init", () => {
 });
 
 describe("size limit", () => {
-  // KNOWN BUG (to file) (it.fails: passes while the bug exists; turn into it() when fixed).
+  // KNOWN BUG MKT-19818 (it.fails: passes while the bug exists; turn into it() when fixed).
   // The public docs say only 10 KB of JSON can be stored in a custom field, but not what the user should see past it.
   // The app has no check, so setData is called with an oversized value. Only "not saved" is asserted.
   it.fails("does not save when the table exceeds 10 KB of JSON", async () => {

@@ -71,7 +71,7 @@ describe("header menu", () => {
     return m;
   };
 
-  // KNOWN BUG (to file) (it.fails: passes while the bug exists; turn into it() when fixed).
+  // KNOWN BUG MKT-19818 (it.fails: passes while the bug exists; turn into it() when fixed).
   // Suspected cause, not confirmed: the menu saves the label before sorting; that state change hands react-table a new data array
   // and its auto-reset clears the sort, so the rows stay unsorted.
   it.fails("sorts ascending and descending from the menu", async () => {
