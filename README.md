@@ -16,14 +16,14 @@ A modern, feature-rich table custom field extension for Contentstack marketplace
 - **Search & Sort**: Search through table data and sort columns
 - **Header Rows/Columns**: Toggle header styling for rows and columns
 - **Full Screen Mode**: Expand table to full screen for better editing
-- **Accessibility**: Full keyboard navigation support
+- **Keyboard**: Text cells can be focused with Tab and edited by typing
 - **TypeScript**: Fully typed for better development experience
-- **Testing**: Comprehensive test suite with Playwright for E2E testing
+- **Testing**: Vitest unit tests (coverage gate over all of `src`: lines 97, statements 97, functions 96, branches 92) and a Playwright E2E suite (needs a Contentstack account, not run in CI)
 - **Modern UI**: Clean, professional interface using Contentstack's Venus components
 
 ## 📋 Prerequisites
 
-- Node.js (v20 or higher)
+- Node.js 24 (`.nvmrc`; on Node 22 the test tools need 22.22.2 or later)
 - npm
 - Contentstack account (for marketplace deployment)
 
@@ -57,8 +57,10 @@ npm run format
 ### Testing
 
 ```bash
-# Run unit tests
+# Run unit tests (once), in watch mode, and with the coverage gate
 npm test
+npm run test:watch
+npm run test:coverage
 
 # Run E2E tests
 npm run test:chrome
@@ -85,13 +87,10 @@ marketplace-table-app/
 │   ├── assets/              # SVG icons and static assets
 │   ├── common/
 │   │   ├── locale/          # Internationalization strings
-│   │   ├── ui/              # Shared UI components
 │   │   └── utils/           # Utility functions
 │   ├── components/          # Reusable React components
 │   │   ├── csvImport/       # CSV import dialog
-│   │   ├── ErrorBoundary/   # Error boundary component
-│   │   ├── Home/            # Home page component
-│   │   └── PageLayout/      # Page layout component
+│   │   └── ErrorBoundary/   # Error boundary component
 │   ├── hooks/               # Custom React hooks
 │   │   ├── useAnalytics.tsx # Analytics tracking hook
 │   │   ├── useAppSdk.ts     # Contentstack App SDK hook
@@ -166,7 +165,7 @@ If a run is killed before teardown, the next run on the same checkout deletes wh
 
 ```bash
 npm run lint               # Run ESLint
-npm run lint:check         # Check linting issues
+npm run lint:fix           # Fix linting issues
 npm run format             # Format code with Prettier
 npm run format:check       # Check formatting
 npm run typecheck          # TypeScript type checking

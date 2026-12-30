@@ -1,0 +1,17 @@
+{
+  "name": "pretty",
+  "version": "0.0.0-local",
+  "description": "Local stand-in for the 'pretty' package. See index.js.",
+  "private": true,
+  "main": "index.js",
+  "license": "MIT",
+  "module": "index.mjs",
+  "exports": {
+    ".": {
+      "import": "./index.mjs",
+      "require": "./index.js",
+      "default": "./index.js"
+    },
+    "./package.json": "./package.json"
+  }
+}
